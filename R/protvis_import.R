@@ -59,7 +59,7 @@ protvis_supported_sources <- function() {
   )
 }
 
-#' List the small, bundled demonstration files for each supported source.
+#' List the locally installed demonstration files for each supported source.
 #'
 #' These fixtures intentionally contain only a few proteins and samples. They
 #' are real-world-shaped exports, not synthetic wide matrices, so every file
@@ -77,10 +77,19 @@ protvis_builtin_datasets <- function() {
       "OpenMS_protein_quantification.tsv", "OpenMS_proteins.mzTab"
     ),
     format = c("xlsx", "txt", "tsv", "tsv", "tsv", "csv", "tsv", "mzTab"),
+    path = file.path(
+      "examples", "tabular",
+      c(
+        "MaxQuant_output.xlsx", "ProteomeDiscoverer_proteins.txt",
+        "DIA-NN_report.tsv", "Spectronaut_report.tsv",
+        "FragPipe_combined_protein.tsv", "Skyline_report.csv",
+        "OpenMS_protein_quantification.tsv", "OpenMS_proteins.mzTab"
+      )
+    ),
     description = c(
       paste0(
         "MaxQuant reporter-intensity protein export from MaxQuant_output.xlsx ",
-        "(12,689 protein groups; 30 B73/Y12 samples; corrected sample labels)"
+        "(12,689 protein groups; 30 B73/Y12 samples)"
       ),
       "Proteome Discoverer adapter view of 5,000 real Zea mays B73/Y12 protein groups",
       "DIA-NN adapter view of 5,000 real Zea mays B73/Y12 protein groups",
@@ -91,14 +100,14 @@ protvis_builtin_datasets <- function() {
       "HUPO-PSI mzTab adapter view of 5,000 real Zea mays B73/Y12 protein groups"
     ),
     reference = c(
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx",
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx",
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx",
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx",
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx",
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx",
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx",
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx"
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular"
     ),
     stringsAsFactors = FALSE,
     check.names = FALSE
@@ -132,7 +141,7 @@ protvis_builtin_datasets <- function() {
     group <- sub("_[0-9]+$", "", samples)
     data_file <- "MaxQuant_output.xlsx"
     source_url <- paste0(
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular/",
       data_file
     )
     return(data.frame(
@@ -150,7 +159,7 @@ protvis_builtin_datasets <- function() {
       batch = paste0("TMT", replicate),
       organism = rep("Zea mays", length(samples)),
       accession = rep(
-        paste0("ProtVis-inst-extdata-", data_file), length(samples)
+        paste0("ProtVisDatabase-", data_file), length(samples)
       ),
       source_url = rep(source_url, length(samples)),
       source = rep(source, length(samples)),
@@ -174,10 +183,10 @@ protvis_builtin_datasets <- function() {
     tissue2 = rep("maize tissue (B73/Y12)", 2L),
     organism = rep("Zea mays", 2L),
     accession = rep(
-      "ProtVis-inst-extdata-MaxQuant_output.xlsx", 2L
+      "ProtVisDatabase-MaxQuant_output.xlsx", 2L
     ),
     source_url = rep(
-      "https://github.com/xuebinzhang-lab/ProtVis/blob/dev/inst/extdata/MaxQuant_output.xlsx",
+      "https://github.com/anhuikylin/ProtVisDatabase/tree/main/inst/extdata/examples/tabular/MaxQuant_output.xlsx",
       2L
     ),
     source = rep(source, 2L),
@@ -195,38 +204,28 @@ protvis_builtin_datasets <- function() {
                                      tolower(as.character(format)), , drop = FALSE]
   if (nrow(row) == 0L) stop("No built-in fixture is registered for ", source,
                             ".", call. = FALSE)
-  installed <- system.file("extdata", row$file[[1L]], package = "ProtVis")
-  candidates <- c(
-    installed,
-    file.path(getwd(), "inst", "extdata", row$file[[1L]]),
-    file.path(getwd(), "..", "inst", "extdata", row$file[[1L]]),
-    file.path(getwd(), "..", "..", "inst", "extdata", row$file[[1L]])
-  )
-  candidates <- candidates[nzchar(candidates) & file.exists(candidates)]
-  if (length(candidates) == 0L) {
-    stop("Built-in fixture not found for ", source, ": ", row$file[[1L]],
-         call. = FALSE)
-  }
-  normalizePath(candidates[[1L]], winslash = "/", mustWork = TRUE)
+  .protvis_data_file(row$path[[1L]])
 }
 
 .protvis_mztab_table <- function(path) {
   lines <- readLines(path, warn = FALSE, encoding = "UTF-8")
   if (length(lines) == 0L) stop("The mzTab file is empty.", call. = FALSE)
-  section <- grep("^(PRT|PSM|PEP)\\t", lines, value = TRUE)
-  if (length(section) < 2L) {
-    stop("No PRT, PSM, or PEP table was found in the mzTab file.",
-         call. = FALSE)
-  }
-  section_name <- sub("\\t.*$", "", section)
-  selected <- if (any(section_name == "PRT")) "PRT" else section_name[[1L]]
-  section <- section[section_name == selected]
-  rows <- strsplit(section, "\t", fixed = TRUE)
-  header <- rows[[1L]][-1L]
-  body <- rows[-1L]
+  # mzTab uses different tags for section headers and data records.
+  tags <- c(PRT = "PRH", PEP = "PEH", PSM = "PSH")
+  codes <- sub("\t.*$", "", lines)
+  selected <- intersect(names(tags), codes)
+  if (!length(selected)) stop("No PRT, PSM, or PEP table was found in the mzTab file.")
+  selected <- selected[[1L]]
+  heading <- lines[codes == tags[[selected]]]
+  if (length(heading) != 1L) stop("Expected one ", tags[[selected]], " header.")
+  header <- strsplit(heading, "\t", fixed = TRUE)[[1L]][-1L]
+  if (!length(header) || anyDuplicated(header)) stop("Invalid mzTab header.")
+  body <- strsplit(lines[codes == selected], "\t", fixed = TRUE)
+  if (any(lengths(body) > length(header) + 1L)) stop("Unexpected extra mzTab fields.")
   width <- length(header)
   values <- lapply(body, function(row) {
     row <- row[-1L]
+    row[row == "null"] <- NA_character_
     length(row) <- width
     row
   })
@@ -267,7 +266,7 @@ protvis_read_table <- function(path, filename = NULL, sheet = 1L) {
   if (ext %in% c("mztab", "mztext")) return(.protvis_mztab_table(path))
   if (ext %in% c("tsv", "txt", "tab")) {
     return(as.data.frame(
-      data.table::fread(path, sep = "\t", data.table = FALSE,
+      data.table::fread(path, sep = "auto", data.table = FALSE,
                         check.names = FALSE, showProgress = FALSE),
       stringsAsFactors = FALSE, check.names = FALSE
     ))
@@ -399,6 +398,7 @@ protvis_read_table <- function(path, filename = NULL, sheet = 1L) {
   result <- data.frame(ID = ids, stringsAsFactors = FALSE,
                        check.names = FALSE)
   names_out <- .protvis_clean_sample_name(abundance_cols)
+  if (anyDuplicated(names_out)) stop("Duplicate sample IDs after column normalization.")
   for (i in seq_along(abundance_cols)) {
     result[[names_out[[i]]]] <- .protvis_safe_numeric(
       data[[abundance_cols[[i]]]]
