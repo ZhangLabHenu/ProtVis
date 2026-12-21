@@ -8,6 +8,7 @@
 #' @export
 #'
 app_server <- function(input, output, session) {
+  .pv_pub_server("publication")
   shared_state <- reactiveValues(
     workdir = NULL,
     sample_info = NULL,
@@ -49,6 +50,12 @@ app_server <- function(input, output, session) {
       list(visible = identical(source, "MaxQuant"))
     )
   })
+  inspected <- shiny::reactiveVal(NULL)
+  .pv_import_server("mapped_import", shared_state)
+  .pv_explorer_server("explorer", shared_state, inspected)
+  .pv_transfer_server("transfer", shared_state)
+  .pv_abundance_server("abundance", shared_state, inspected)
+  protvis_dataset_server("pipeline", shared_state)
   project_init_server("project_init", shared_state = shared_state)
   sage_search_server("sage_search", shared_state = shared_state)
   fragpipe_search_server("fragpipe_search", shared_state = shared_state)
@@ -77,7 +84,7 @@ app_server <- function(input, output, session) {
   # -------------------------------------------------------------------------
   protein_workbench_server("protein_workbench", shared_state = shared_state)
   protein_extract_server("protein_extract", shared_state = shared_state)
-  plant_mploc_server("plant_mploc", shared_state = shared_state)
+  subcellular_localization_server("subcellular_localization", shared_state = shared_state)
   background_make_server("background_make", shared_state = shared_state)
   protein_links_server("prot_links", shared_state = shared_state)
   Expression_profile_server("Expression_profile", shared_state = shared_state)
