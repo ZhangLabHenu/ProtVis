@@ -5,12 +5,11 @@
 #' for static files within the `app/www` directory.
 #'
 #' @import shiny
-#' @importFrom golem bundle_resources
 #' @name golem_add_external_resources
 #' @export
 #'
 golem_add_external_resources <- function() {
-  golem::add_resource_path(
+  shiny::addResourcePath(
     "www",
     app_sys("app/www")
   )
@@ -73,11 +72,7 @@ golem_add_external_resources <- function() {
     shiny::tags$link(
       rel = "icon",
       type = "image/x-icon",
-      href = "https://raw.githubusercontent.com/xuebinzhang-lab/ProtVis/dev/app/www/ProtVis_ico.ico"
-    ),
-    golem::bundle_resources(
-      path = app_sys("app/www"),
-      app_title = "ProtVis"
+      href = "https://raw.githubusercontent.com/anhuikylin/ProtVis/dev/app/www/ProtVis_ico.ico"
     ),
     shiny::tags$style(shiny::HTML("
       :root {
@@ -1057,7 +1052,7 @@ protvis_homepage <- function() {
           shiny::div(class = "pv-route-icon", bsicons::bs_icon("search")),
           shiny::h3("Raw / mzML + Sage"),
           shiny::p("Register sample information, a protein FASTA, and the mzML directory. The Search tab then runs the bundled Sage executable on Windows."),
-          shiny::tags$small("Project init → Search → Correct Noise")
+          shiny::tags$small("Project init → Search → Within-group Processing")
         ),
         shiny::div(
           class = "pv-route-card pv-route-table",
@@ -1081,7 +1076,7 @@ protvis_homepage <- function() {
       shiny::div(
         class = "pv-capability-grid",
         capability("database", "Flexible data ingestion", "Import MaxQuant, DIA-NN, Spectronaut, FragPipe, Skyline, OpenMS, Proteome Discoverer, or a custom matrix."),
-        capability("sliders", "Proteomics preprocessing", "Correct noise, transform intensities, impute missing values, normalize samples, and retain each analytical stage."),
+        capability("sliders", "Proteomics preprocessing", "Within-group Processing, transform intensities, impute missing values, normalize samples, and retain each analytical stage."),
         capability("bar-chart-line", "Statistical exploration", "Assess sample relationships, dimensionality reduction, quality metrics, and differential protein abundance."),
         capability("diagram-3", "Biological interpretation", "Connect significant proteins with enrichment, GSEA, pathway views, and structured functional annotations."),
         capability("layers", "Structure and PTM", "Explore protein structure, modification sites, and strict peptide-spectrum evidence in dedicated modules."),
@@ -1102,7 +1097,7 @@ protvis_homepage <- function() {
         class = "pv-workflow",
         workflow_step(1, "Project init", "Set the working directory and confirm metadata."),
         workflow_step(2, "Input route", "Search raw data with Sage or import a supported results table."),
-        workflow_step(3, "Pre-processing", "Correct noise, transform, impute, and normalize."),
+        workflow_step(3, "Pre-processing", "Within-group Processing, transform, impute, and normalize."),
         workflow_step(4, "Overview", "Inspect data quality and sample structure."),
         workflow_step(5, "DEP", "Model differential protein abundance."),
         workflow_step(6, "Interpret", "Run enrichment, GSEA, and pathways."),
@@ -1163,7 +1158,7 @@ app_ui <- function(request) {
     shinyjs::useShinyjs(),
     golem_add_external_resources(),
     bslib::page_navbar(
-      title = "ProtVis",
+      title = "ProtVis", id = "protvis_nav",
       theme = bslib::bs_theme(
         version = 5,
         bootswatch = "lumen",
@@ -1207,11 +1202,19 @@ app_ui <- function(request) {
         )
       ),
 
-      bslib::nav_panel(
+      bslib::nav_menu(
+        "Project",
+        icon = bsicons::bs_icon("folder2-open"),
+        bslib::nav_panel("Data input", .pv_import_ui("mapped_import")),
+        bslib::nav_panel("Publication reproduction", .pv_pub_ui("publication")),
+        bslib::nav_panel("Pipeline and export", protvis_dataset_ui("pipeline")),
+        bslib::nav_panel("Dataset explorer", .pv_explorer_ui("explorer")),
+        bslib::nav_panel("Results & candidates", .pv_transfer_ui("transfer")),
+        bslib::nav_panel(
         "Project Dashboard",
         value = "project_dashboard",
         icon = bsicons::bs_icon("speedometer2"),
-        protvis_dashboard_ui("project_dashboard")
+        protvis_dashboard_ui("project_dashboard"))
       ),
 
       bslib::nav_menu(
@@ -1224,7 +1227,7 @@ app_ui <- function(request) {
           data_input_ui("data_input")
         ),
         bslib::nav_panel(
-          "Correct Noise",
+          "Within-group Processing",
           icon = bsicons::bs_icon("soundwave"),
           correct_noise_ui("correct_noise")
         ),
@@ -1246,9 +1249,13 @@ app_ui <- function(request) {
       ),
 
       bslib::nav_menu(
+        "Data summary", icon = bsicons::bs_icon("clipboard-data"),
+        bslib::nav_panel("Overview", icon = bsicons::bs_icon("clipboard-data"), overview_ui("overview")),
+        bslib::nav_panel("Protein counts & cumulative abundance", .pv_abundance_ui("abundance"))
+      ),
+      bslib::nav_menu(
         "Downstream analysis",
         icon = bsicons::bs_icon("bar-chart-line"),
-        bslib::nav_panel("Overview", icon = bsicons::bs_icon("clipboard-data"), overview_ui("overview")),
         bslib::nav_panel("DEP analysis", icon = bsicons::bs_icon("graph-up-arrow"), DEP_analysis_ui("DEP_analysis")),
         bslib::nav_panel(
           "Enrichment analysis",
@@ -1299,17 +1306,13 @@ app_ui <- function(request) {
         psm_explorer_ui("psm_explorer")
       ),
 
-      bslib::nav_panel(
-        "Release data",
-        icon = bsicons::bs_icon("folder2-open"),
-        release_data_ui("release_data1")
-      ),
-
       bslib::nav_menu(
         "Toolkits",
         icon = bsicons::bs_icon("tools"),
+        bslib::nav_panel("Protein Workbench", value = "candidate_protein",
+                         icon = bsicons::bs_icon("collection"), protein_workbench_ui("protein_workbench")),
         bslib::nav_panel("Protein Extract", icon = bsicons::bs_icon("file-earmark-medical"), protein_extract_ui("protein_extract")),
-        bslib::nav_panel("Plant-mPLoc", icon = bsicons::bs_icon("geo-alt"), plant_mploc_ui("plant_mploc")),
+        bslib::nav_panel("Subcellular localization", icon = bsicons::bs_icon("geo-alt"), subcellular_localization_ui("subcellular_localization")),
         bslib::nav_panel("Background Make", icon = bsicons::bs_icon("collection"), background_make_ui("background_make")),
         bslib::nav_panel("Protein Links", icon = bsicons::bs_icon("link-45deg"), protein_links_ui("prot_links")),
         bslib::nav_panel("Protein Structure", icon = bsicons::bs_icon("diagram-3"), protein_structure_ui("protein_structure")),
@@ -1326,7 +1329,12 @@ app_ui <- function(request) {
           stacked_column_chart_ui("stacked_column_chart")
         ),
         bslib::nav_panel("Correlation chord", icon = bsicons::bs_icon("circle"), correlation_chord_ui("correlation_chord")),
-        bslib::nav_panel("DEG Analyse", icon = bsicons::bs_icon("bar-chart-line"), DEG_ui("DEG"))
+        bslib::nav_panel("Transcriptome Analysis", icon = bsicons::bs_icon("bar-chart-line"), DEG_ui("DEG")),
+        bslib::nav_panel(
+          "Release data",
+          icon = bsicons::bs_icon("folder2-open"),
+          release_data_ui("release_data1")
+        )
       ),
 
       help_ui()

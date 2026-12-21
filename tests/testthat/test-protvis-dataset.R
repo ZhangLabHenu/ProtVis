@@ -135,7 +135,7 @@ test_that("MaxQuant built-in corrected reporter table is complete and filtered",
   expect_equal(object$sample_info$sample_id, colnames(object$expression_data))
   expect_equal(length(unique(object$sample_info$group)), 10L)
   expect_equal(object$metadata$filename,
-               "Raw_reporter_corrected_5groups_verified.csv")
+               "MaxQuant_output.xlsx")
   expect_true(file.exists(path))
 })
 
@@ -199,8 +199,11 @@ test_that("built-in-style sample names receive usable annotations", {
 test_that("bundled software fixtures import and enter the pipeline", {
   manifest <- protvis_builtin_datasets()
   expect_gte(nrow(manifest), 8)
-  fixture_paths <- vapply(manifest$file, function(name) {
-    system.file("extdata", name, package = "ProtVis")
+  fixture_paths <- vapply(manifest$path, function(path) {
+    ProtVisDatabase::protvis_database_path(
+      "extdata", path,
+      must_work = TRUE
+    )
   }, character(1))
   expect_true(all(nzchar(fixture_paths) & file.exists(fixture_paths)))
   for (source in unique(manifest$source)) {
@@ -228,7 +231,8 @@ test_that("bundled software fixtures import and enter the pipeline", {
   mz_object <- load_protvis_builtin_data(
     source = mztab$source[[1L]], file = mztab$file[[1L]]
   )
-  expect_equal(nrow(mz_object$expression_data), 4)
+  expect_equal(nrow(mz_object$expression_data), 5000L)
+  expect_identical(rownames(mz_object$expression_data)[1], "PZ00001a000363")
   expect_equal(ncol(mz_object$expression_data), 2)
   expect_true(validate_protvis_dataset(mz_object))
 })

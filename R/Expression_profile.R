@@ -1,16 +1,5 @@
 .protvis_kmeans_builtin_path <- function() {
-  candidates <- c(
-    system.file("extdata", "kmeans.csv", package = "ProtVis"),
-    file.path(getwd(), "inst", "extdata", "kmeans.csv"),
-    file.path(getwd(), "..", "inst", "extdata", "kmeans.csv"),
-    file.path(getwd(), "..", "..", "inst", "extdata", "kmeans.csv")
-  )
-  candidates <- unique(candidates[nzchar(candidates) & file.exists(candidates)])
-  if (!length(candidates)) {
-    stop("The bundled Kmeans example (inst/extdata/kmeans.csv) is missing.",
-         call. = FALSE)
-  }
-  normalizePath(candidates[[1L]], winslash = "/", mustWork = TRUE)
+  .protvis_data_file("expression", "kmeans.csv")
 }
 
 .protvis_read_expression_profile <- function(path) {
@@ -46,6 +35,7 @@ Expression_profile_ui <- function(id) {
     bslib::accordion_panel(
       title = "File Upload",
       icon = bsicons::bs_icon("upload"),
+      shiny::checkboxInput(ns("project_selection"), "Use project selection", FALSE),
       shiny::fileInput(
         inputId = ns("file"),
         label = "Upload expression matrix (.csv)",
@@ -187,6 +177,7 @@ Expression_profile_server <- function(id, shared_state = NULL) {
       shiny::updateTabsetPanel(session, "kmeans_tabs", selected = "Input Data")
     })
     data <- shiny::reactive({
+      if (isTRUE(input$project_selection)) return(.pv_selected_matrix(shared_state))
       if (!is.null(input$file)) {
         return(.protvis_read_expression_profile(input$file$datapath))
       }
@@ -194,7 +185,7 @@ Expression_profile_server <- function(id, shared_state = NULL) {
       .protvis_read_expression_profile(.protvis_kmeans_builtin_path())
     })
     output$expression_data_status <- shiny::renderUI({
-      if (is.null(input$file) && !isTRUE(builtin_loaded())) {
+      if (!isTRUE(input$project_selection) && is.null(input$file) && !isTRUE(builtin_loaded())) {
         return(shiny::tags$div(
           class = "alert alert-secondary py-2 mt-2 mb-0",
           shiny::tags$strong("No data loaded"),
@@ -203,7 +194,7 @@ Expression_profile_server <- function(id, shared_state = NULL) {
         ))
       }
       matrix <- data()
-      source <- if (is.null(input$file)) {
+      source <- if (isTRUE(input$project_selection)) "Project selection" else if (is.null(input$file)) {
         "Built-in data loaded: kmeans.csv"
       } else {
         paste0("Uploaded data loaded: ", input$file$name)
@@ -219,7 +210,7 @@ Expression_profile_server <- function(id, shared_state = NULL) {
     })
     output$expression_data_preview <- DT::renderDT({
       shiny::validate(shiny::need(
-        !is.null(input$file) || isTRUE(builtin_loaded()),
+        isTRUE(input$project_selection) || !is.null(input$file) || isTRUE(builtin_loaded()),
         "Upload an expression matrix or click LOAD DEMO DATA."
       ))
       matrix <- data()
@@ -245,7 +236,7 @@ Expression_profile_server <- function(id, shared_state = NULL) {
     )
     shiny::observeEvent(input$run_btn_Kmeans, {
       shiny::req(input$dropdown == "Kmeans")
-      if (is.null(input$file) && !isTRUE(builtin_loaded())) {
+      if (!isTRUE(input$project_selection) && is.null(input$file) && !isTRUE(builtin_loaded())) {
         shiny::showNotification(
           "Upload a CSV or click LOAD DEMO DATA before running Kmeans.",
           type = "error"
@@ -398,7 +389,7 @@ Expression_profile_server <- function(id, shared_state = NULL) {
 
     shiny::observeEvent(input$run_btn_heatmap, {
       shiny::req(input$dropdown == "Heatmap")
-      if (is.null(input$file) && !isTRUE(builtin_loaded())) {
+      if (!isTRUE(input$project_selection) && is.null(input$file) && !isTRUE(builtin_loaded())) {
         shiny::showNotification(
           "Upload a CSV or click LOAD DEMO DATA before running the heatmap.",
           type = "error"

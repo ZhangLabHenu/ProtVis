@@ -53,7 +53,7 @@ normalize_protvis_stage <- normalise_protvis_stage
 
 protvis_stage_labels <- function() {
   c(
-    noise_correction = "Noise correction / QC filter",
+    noise_correction = "Within-group Processing / QC filter",
     transformation = "Transformation",
     imputation = "Missing-value imputation",
     normalization = "Normalization",
@@ -70,6 +70,8 @@ protvis_stage_labels <- function() {
   if (!is.list(params)) stop("params must be a list.", call. = FALSE)
   if (!is.null(params[[stage]]) && is.list(params[[stage]])) {
     params <- params[[stage]]
+  } else if (any(names(params) %in% .protvis_stage_order)) {
+    params <- list()
   }
   if (!is.null(method)) params$method <- method
   if (length(dots) > 0L) {
@@ -132,6 +134,19 @@ protvis_stage_labels <- function() {
     return(dataset)
   }
 
+  if (identical(method, "replicate_filter")) {
+    raw <- data.frame(ID = rownames(dataset$expression_data),
+                      dataset$expression_data, check.names = FALSE)
+    corrected <- .protvis_filter_replicates(raw, isTRUE(params$impute_mean))
+    if (nrow(corrected) == 0L) stop("No proteins pass the replicate rule.", call. = FALSE)
+    dataset <- .protvis_update_expression(dataset, corrected)
+    dataset$analysis_results$noise_correction <- list(
+      method = method, minimum_observed_replicates = 2L,
+      impute_mean = isTRUE(params$impute_mean), retained_rows = nrow(corrected)
+    )
+    return(dataset)
+  }
+
   if (!method %in% c("missingness_filter", "missing_filter", "filter")) {
     base::stop("Unknown noise-correction method: ", method, call. = FALSE)
   }
@@ -144,7 +159,7 @@ protvis_stage_labels <- function() {
   matrix <- as.matrix(dataset$expression_data)
   missing_fraction <- rowMeans(is.na(matrix) | !is.finite(matrix))
   keep <- missing_fraction <= max_missing
-  if (!any(keep)) stop("Noise correction removed every protein.", call. = FALSE)
+  if (!any(keep)) stop("Within-group Processing removed every protein.", call. = FALSE)
   dataset$expression_data <- dataset$expression_data[keep, , drop = FALSE]
   dataset$variable_info <- dataset$variable_info[
     match(rownames(dataset$expression_data),
@@ -370,9 +385,10 @@ protvis_stage_labels <- function() {
     stop("group1 and group2 must be two different assigned groups.",
          call. = FALSE)
   }
+  .protvis_require_log2_scale(dataset, params$input_scale %||% "auto")
   matrix <- as.matrix(dataset$expression_data)
-  index1 <- which(groups == group1)
-  index2 <- which(groups == group2)
+  index1 <- match(dataset$sample_info$sample_id[groups == group1], colnames(matrix))
+  index2 <- match(dataset$sample_info$sample_id[groups == group2], colnames(matrix))
   p_value <- rep(NA_real_, nrow(matrix))
   mean1 <- rowMeans(matrix[, index1, drop = FALSE], na.rm = TRUE)
   mean2 <- rowMeans(matrix[, index2, drop = FALSE], na.rm = TRUE)
@@ -395,17 +411,18 @@ protvis_stage_labels <- function() {
     protein_id = rownames(matrix),
     mean_group1 = mean1,
     mean_group2 = mean2,
-    log2FC = mean2 - mean1,
+    log2FC = mean1 - mean2,
     p_value = p_value,
     adj_p_value = adj,
-    significant = is.finite(adj) & adj <= fdr & abs(mean2 - mean1) >= logfc,
+    significant = is.finite(adj) & adj <= fdr & abs(mean1 - mean2) >= logfc,
     stringsAsFactors = FALSE
   )
   result <- result[order(result$adj_p_value, na.last = TRUE), , drop = FALSE]
   rownames(result) <- NULL
   dataset$analysis_results$differential_analysis <- list(
     status = "success", group1 = group1, group2 = group2,
-    parameters = list(fdr = fdr, logfc = logfc), table = result
+    parameters = list(fdr = fdr, logfc = logfc,
+      contrast = "Group1 - Group2", input_scale = "log2"), table = result
   )
   dataset
 }
@@ -413,7 +430,8 @@ protvis_stage_labels <- function() {
 .protvis_term_mapping <- function(annotation) {
   if (is.null(annotation) || !is.list(annotation)) return(NULL)
   candidates <- c("terms", "term_mapping", "GO", "go", "pathway",
-                  "pathways", "KEGG", "kegg")
+                  "pathways", "KEGG", "kegg", "GO_annotation", "KEGG_annotation")
+  mappings <- list()
   for (name in candidates) {
     value <- annotation[[name]]
     if (is.data.frame(value) && nrow(value) > 0L) {
@@ -424,15 +442,16 @@ protvis_stage_labels <- function() {
                                        c("^term$", "go", "pathway", "kegg",
                                          "category", "annotation"))
       if (!is.null(id_col) && !is.null(term_col)) {
-        return(data.frame(
+        mappings[[name]] <- data.frame(
           protein_id = as.character(value[[id_col]]),
           term = as.character(value[[term_col]]),
           stringsAsFactors = FALSE
-        ))
+        )
       }
     }
   }
-  NULL
+  if (!length(mappings)) return(NULL)
+  unique(do.call(rbind, mappings))
 }
 
 .protvis_enrichment <- function(dataset, params) {
@@ -455,6 +474,7 @@ protvis_stage_labels <- function() {
                         rownames(dataset$expression_data))
   universe <- intersect(unique(mapping$protein_id),
                         rownames(dataset$expression_data))
+  selected <- intersect(selected, universe)
   mapping <- mapping[mapping$protein_id %in% universe, , drop = FALSE]
   if (length(selected) == 0L || length(universe) == 0L) {
     dataset$analysis_results$enrichment <- list(
@@ -559,6 +579,10 @@ run_protvis_step <- function(dataset, stage, params = list(),
   validate_protvis_dataset(dataset)
   stage <- normalise_protvis_stage(stage)
   params <- .protvis_stage_parameters(stage, params, method, list(...))
+  if (stage == "noise_correction" && is.null(dataset$checkpoint_info$lineage$import) &&
+      is.null(.protvis_last_success_stage(dataset))) {
+    dataset <- .pv_snapshot(dataset, checkpoint_dir %||% dataset$checkpoint_info$directory, "import")
+  }
   started <- Sys.time()
   candidate <- .protvis_new_analysis_dataset(
     .protvis_clear_downstream(dataset, stage), stage, params
@@ -647,6 +671,8 @@ run_protvis_step <- function(dataset, stage, params = list(),
       candidate$checkpoint_info$directory <- normalizePath(
         directory, winslash = "/", mustWork = FALSE
       )
+      candidate$checkpoint_info$stage <- stage
+      candidate$checkpoint_info$lineage[[stage]] <- checkpoint
       candidate$checkpoint_info$latest_path <- checkpoint
       candidate$checkpoint_info$last_successful_stage <- stage
     }
@@ -742,6 +768,7 @@ resume_protvis_pipeline <- function(dataset_or_directory, stages = NULL,
   } else {
     current <- restore_protvis_checkpoint(dataset_or_directory)
   }
+  if (!length(params)) params <- .pv_saved_params(current)
   failed <- .protvis_last_failed_stage(current)
   from_stage <- from_stage %||% failed
   if (is.null(from_stage)) from_stage <- .protvis_next_stage(
@@ -770,31 +797,12 @@ resume_protvis_pipeline <- function(dataset_or_directory, stages = NULL,
 rerun_protvis_downstream <- function(dataset_or_directory, from_stage,
                                      params = list(), checkpoint_dir = NULL,
                                      ...) {
-  from_stage <- normalise_protvis_stage(from_stage)
-  if (inherits(dataset_or_directory, "ProtVis_dataset") ||
-      inherits(dataset_or_directory, "mass_dataset")) {
-    current <- as_protvis_dataset(dataset_or_directory)
-    directory <- checkpoint_dir %||% current$checkpoint_info$directory %||%
-      current$metadata$checkpoint_dir
-    index <- match(from_stage, .protvis_stage_order)
-    previous <- if (index > 1L) .protvis_stage_order[[index - 1L]] else NULL
-    if (!is.null(directory) && !is.null(previous)) {
-      current <- tryCatch(
-        restore_protvis_checkpoint(directory, stage = previous),
-        error = function(e) current
-      )
-    }
-  } else {
-    directory <- checkpoint_dir %||% dataset_or_directory
-    index <- match(from_stage, .protvis_stage_order)
-    previous <- if (index > 1L) .protvis_stage_order[[index - 1L]] else NULL
-    current <- restore_protvis_checkpoint(directory, stage = previous)
-  }
-  stages <- .protvis_stage_order[
-    seq.int(match(from_stage, .protvis_stage_order), length(.protvis_stage_order))
-  ]
-  run_protvis_pipeline(current, stages = stages, params = params,
-                       checkpoint_dir = directory, ...)
+  current <- if (is.character(dataset_or_directory)) {
+    restore_protvis_checkpoint(dataset_or_directory)
+  } else as_protvis_dataset(dataset_or_directory)
+  directory <- checkpoint_dir %||% current$checkpoint_info$directory %||%
+    current$metadata$checkpoint_dir
+  .pv_revise(current, from_stage, params, directory, ...)
 }
 
 #' Retry the most recently failed processing node.
